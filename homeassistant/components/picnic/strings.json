@@ -96,11 +96,17 @@
     }
   },
   "exceptions": {
+    "delivery_lookup_failed": {
+      "message": "Unable to fetch the delivery from Picnic. Try again later."
+    },
     "gtin_lookup_failed": {
       "message": "Unable to look up the product by GTIN. Try again later."
     },
     "gtin_not_found": {
       "message": "No Picnic product found for GTIN {gtin}."
+    },
+    "no_completed_delivery": {
+      "message": "There is no completed Picnic delivery yet."
     }
   },
   "selector": {
@@ -137,6 +143,20 @@
         }
       },
       "name": "Add a product to the cart"
+    },
+    "get_delivery": {
+      "description": "Returns the products of a delivery: the last completed one, or the delivery with the given ID.",
+      "fields": {
+        "config_entry_id": {
+          "description": "The Picnic service to read the delivery from.",
+          "name": "Picnic service"
+        },
+        "delivery_id": {
+          "description": "The ID of a specific delivery. Leave empty for the last completed delivery.",
+          "name": "Delivery ID"
+        }
+      },
+      "name": "Get delivery"
     }
   }
 }

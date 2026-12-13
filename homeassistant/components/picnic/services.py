@@ -1,14 +1,21 @@
 """Services for the Picnic integration."""
 
 from enum import StrEnum
-from typing import cast
+from typing import Any, cast
 
 import probatio
-from python_picnic_api2 import PicnicAPI, PicnicParseError
+from python_picnic_api2 import PicnicAPI, PicnicAPIError, PicnicParseError
+from python_picnic_api2.models import Delivery, OrderArticle
 import requests
 
 from homeassistant.const import CommonServiceArgument
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, service
 
@@ -20,6 +27,7 @@ class PicnicService(StrEnum):
     """Store keys for Picnic services."""
 
     ADD_PRODUCT = "add_product"
+    GET_DELIVERY = "get_delivery"
 
 
 class PicnicServiceArgument(StrEnum):
@@ -29,6 +37,7 @@ class PicnicServiceArgument(StrEnum):
     GTIN = "gtin"
     PRODUCT_NAME = "product_name"
     AMOUNT = "amount"
+    DELIVERY_ID = "delivery_id"
 
 
 class PicnicServiceException(Exception):
@@ -84,6 +93,25 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 ),
             }
         ),
+    )
+
+    async def async_get_delivery_service(call: ServiceCall) -> ServiceResponse:
+        api_client = await get_api_client(
+            hass, call.data[CommonServiceArgument.CONFIG_ENTRY_ID]
+        )
+        return await handle_get_delivery(hass, api_client, call)
+
+    hass.services.async_register(
+        DOMAIN,
+        PicnicService.GET_DELIVERY,
+        async_get_delivery_service,
+        schema=probatio.Schema(
+            {
+                probatio.Required(CommonServiceArgument.CONFIG_ENTRY_ID): cv.string,
+                probatio.Optional(PicnicServiceArgument.DELIVERY_ID): cv.string,
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
     )
 
 
@@ -151,3 +179,72 @@ def product_search(api_client: PicnicAPI, product_name: str | None) -> str | Non
             return str(item.id)
 
     return None
+
+
+async def handle_get_delivery(
+    hass: HomeAssistant, api_client: PicnicAPI, call: ServiceCall
+) -> ServiceResponse:
+    """Handle the call for the get_delivery service."""
+    try:
+        delivery = await hass.async_add_executor_job(
+            fetch_delivery,
+            api_client,
+            call.data.get(PicnicServiceArgument.DELIVERY_ID),
+        )
+    except (requests.RequestException, PicnicAPIError, PicnicParseError) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="delivery_lookup_failed",
+        ) from err
+
+    if delivery is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="no_completed_delivery",
+        )
+    return delivery_to_response(delivery)
+
+
+def fetch_delivery(api_client: PicnicAPI, delivery_id: str | None) -> Delivery | None:
+    """Fetch a delivery, by default the last completed one."""
+    if delivery_id is None:
+        completed = [
+            summary
+            for summary in api_client.get_deliveries()
+            if summary.status == "COMPLETED"
+        ]
+        if not completed:
+            return None
+        delivery_id = cast(str, completed[0].delivery_id)
+    return api_client.get_delivery(delivery_id)
+
+
+def _article_quantity(article: OrderArticle) -> int:
+    """Return the ordered quantity of an article, 1 when not reported."""
+    for decorator in article.decorators:
+        if decorator.type == "QUANTITY" and decorator.quantity:
+            return decorator.quantity
+    return 1
+
+
+def delivery_to_response(delivery: Delivery) -> dict[str, Any]:
+    """Convert a delivery to the get_delivery service response."""
+    products = [
+        {
+            "id": article.id,
+            "name": article.name,
+            "unit_quantity": article.unit_quantity,
+            "quantity": _article_quantity(article),
+            "price": article.price / 100 if article.price is not None else None,
+        }
+        for order in delivery.orders
+        for line in order.items
+        for article in line.items
+    ]
+    return {
+        "delivery_id": delivery.delivery_id,
+        "status": delivery.status,
+        "slot_start": delivery.slot.window_start if delivery.slot else None,
+        "slot_end": delivery.slot.window_end if delivery.slot else None,
+        "products": products,
+    }

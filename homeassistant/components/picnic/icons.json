@@ -62,6 +62,9 @@
   "services": {
     "add_product": {
       "service": "mdi:cart-plus"
+    },
+    "get_delivery": {
+      "service": "mdi:truck-delivery"
     }
   }
 }

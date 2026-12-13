@@ -6,7 +6,14 @@ import probatio
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 from python_picnic_api2 import PicnicParseError
-from python_picnic_api2.models import Article, SearchResult, SearchResultItem, User
+from python_picnic_api2.models import (
+    Article,
+    Delivery,
+    DeliverySummary,
+    SearchResult,
+    SearchResultItem,
+    User,
+)
 import requests
 
 from homeassistant.components.picnic import CONF_COUNTRY_CODE, DOMAIN
@@ -453,3 +460,173 @@ async def test_add_product_using_gtin_multiple_config_entries(
     picnic_api_client.add_product.assert_not_called()
     other_client.get_article_by_gtin.assert_called_once_with("8720326041724")
     other_client.add_product.assert_called_once_with("s1011534", 1)
+
+
+DELIVERY_PAYLOAD = {
+    "delivery_id": "SOHL9AGJ4I",
+    "status": "COMPLETED",
+    "slot": {
+        "slot_id": "611a3b074872b23576bef456a",
+        "window_start": "2021-03-03T14:45:00.000+01:00",
+        "window_end": "2021-03-03T15:45:00.000+01:00",
+    },
+    "orders": [
+        {
+            "id": "7EOGD2OP4T",
+            "items": [
+                {
+                    "id": "1470",
+                    "items": [
+                        {
+                            "id": "s1018620",
+                            "name": "Gouda kaas plakken",
+                            "unit_quantity": "190 gram",
+                            "price": 309,
+                            "decorators": [{"type": "QUANTITY", "quantity": 2}],
+                        }
+                    ],
+                },
+                {
+                    "id": "1471",
+                    "items": [
+                        {
+                            "id": "s1001546",
+                            "name": "Bananen",
+                            "unit_quantity": "5 stuks",
+                            "price": 199,
+                            "decorators": [],
+                        }
+                    ],
+                },
+            ],
+        }
+    ],
+}
+
+EXPECTED_PRODUCTS = [
+    {
+        "id": "s1018620",
+        "name": "Gouda kaas plakken",
+        "unit_quantity": "190 gram",
+        "quantity": 2,
+        "price": 3.09,
+    },
+    {
+        "id": "s1001546",
+        "name": "Bananen",
+        "unit_quantity": "5 stuks",
+        "quantity": 1,
+        "price": 1.99,
+    },
+]
+
+
+async def test_get_delivery_last_completed(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test getting the products of the last completed delivery."""
+    picnic_api_client.get_deliveries.return_value = [
+        DeliverySummary(delivery_id="CURRENT1", status="CURRENT"),
+        DeliverySummary(delivery_id="SOHL9AGJ4I", status="COMPLETED"),
+        DeliverySummary(delivery_id="OLDER1", status="COMPLETED"),
+    ]
+    picnic_api_client.get_delivery.return_value = Delivery.from_api(DELIVERY_PAYLOAD)
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        PicnicService.GET_DELIVERY,
+        {"config_entry_id": picnic_config_entry.entry_id},
+        blocking=True,
+        return_response=True,
+    )
+
+    picnic_api_client.get_delivery.assert_called_once_with("SOHL9AGJ4I")
+    assert response == {
+        "delivery_id": "SOHL9AGJ4I",
+        "status": "COMPLETED",
+        "slot_start": "2021-03-03T14:45:00.000+01:00",
+        "slot_end": "2021-03-03T15:45:00.000+01:00",
+        "products": EXPECTED_PRODUCTS,
+    }
+
+
+async def test_get_delivery_by_id(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test getting the products of a given delivery."""
+    picnic_api_client.get_delivery.return_value = Delivery.from_api(DELIVERY_PAYLOAD)
+    # The coordinator already fetched the delivery summaries during setup
+    picnic_api_client.get_deliveries.reset_mock()
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        PicnicService.GET_DELIVERY,
+        {
+            "config_entry_id": picnic_config_entry.entry_id,
+            "delivery_id": "SOHL9AGJ4I",
+        },
+        blocking=True,
+        return_response=True,
+    )
+
+    picnic_api_client.get_deliveries.assert_not_called()
+    picnic_api_client.get_delivery.assert_called_once_with("SOHL9AGJ4I")
+    assert response["products"] == EXPECTED_PRODUCTS
+
+
+async def test_get_delivery_no_completed_delivery(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test getting a delivery when none is completed yet."""
+    picnic_api_client.get_deliveries.return_value = [
+        DeliverySummary(delivery_id="CURRENT1", status="CURRENT"),
+    ]
+
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN,
+            PicnicService.GET_DELIVERY,
+            {"config_entry_id": picnic_config_entry.entry_id},
+            blocking=True,
+            return_response=True,
+        )
+
+    assert exc_info.value.translation_key == "no_completed_delivery"
+    picnic_api_client.get_delivery.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.ConnectionError("no connection"),
+        PicnicParseError("malformed"),
+    ],
+)
+async def test_get_delivery_lookup_failure(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+    error: Exception,
+) -> None:
+    """Test getting a delivery when the Picnic request fails."""
+    picnic_api_client.get_delivery.side_effect = error
+
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN,
+            PicnicService.GET_DELIVERY,
+            {
+                "config_entry_id": picnic_config_entry.entry_id,
+                "delivery_id": "SOHL9AGJ4I",
+            },
+            blocking=True,
+            return_response=True,
+        )
+
+    assert exc_info.value.translation_key == "delivery_lookup_failed"
