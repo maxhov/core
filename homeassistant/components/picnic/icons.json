@@ -63,6 +63,9 @@
     "add_product": {
       "service": "mdi:cart-plus"
     },
+    "get_article": {
+      "service": "mdi:barcode"
+    },
     "get_delivery": {
       "service": "mdi:truck-delivery"
     }

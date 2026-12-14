@@ -48,3 +48,15 @@ get_delivery:
           options:
             - completed
             - current
+get_article:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: picnic
+    gtin:
+      required: true
+      example: "8720326041724"
+      selector:
+        text:

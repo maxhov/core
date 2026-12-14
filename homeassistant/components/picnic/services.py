@@ -28,6 +28,7 @@ class PicnicService(StrEnum):
 
     ADD_PRODUCT = "add_product"
     GET_DELIVERY = "get_delivery"
+    GET_ARTICLE = "get_article"
 
 
 class PicnicServiceArgument(StrEnum):
@@ -127,6 +128,27 @@ def async_setup_services(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.ONLY,
     )
 
+    async def async_get_article_service(call: ServiceCall) -> ServiceResponse:
+        api_client = await get_api_client(
+            hass, call.data[CommonServiceArgument.CONFIG_ENTRY_ID]
+        )
+        return await handle_get_article(hass, api_client, call)
+
+    hass.services.async_register(
+        DOMAIN,
+        PicnicService.GET_ARTICLE,
+        async_get_article_service,
+        schema=probatio.Schema(
+            {
+                probatio.Required(CommonServiceArgument.CONFIG_ENTRY_ID): cv.string,
+                probatio.Required(PicnicServiceArgument.GTIN): probatio.All(
+                    cv.string, validate_gtin
+                ),
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
+
 
 async def get_api_client(hass: HomeAssistant, config_entry_id: str) -> PicnicAPI:
     """Get the right Picnic API client based on the config entry id."""
@@ -174,6 +196,34 @@ async def handle_add_product(
         product_id,
         call.data.get(PicnicServiceArgument.AMOUNT, 1),
     )
+
+
+async def handle_get_article(
+    hass: HomeAssistant, api_client: PicnicAPI, call: ServiceCall
+) -> ServiceResponse:
+    """Handle the call for the get_article service: look a barcode up at Picnic."""
+    gtin = call.data[PicnicServiceArgument.GTIN]
+    try:
+        article = await hass.async_add_executor_job(
+            api_client.get_article_by_gtin, gtin
+        )
+    except (requests.RequestException, PicnicAPIError, PicnicParseError) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="gtin_lookup_failed",
+        ) from err
+
+    if article is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="gtin_not_found",
+            translation_placeholders={"gtin": gtin},
+        )
+    return {
+        "id": article.id,
+        "name": article.name,
+        "unit_quantity": article.unit_quantity,
+    }
 
 
 def product_search(api_client: PicnicAPI, product_name: str | None) -> str | None:

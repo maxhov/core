@@ -153,6 +153,20 @@
       },
       "name": "Add a product to the cart"
     },
+    "get_article": {
+      "name": "Get article",
+      "description": "Looks up the Picnic product for a GTIN (EAN) barcode.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Picnic service",
+          "description": "The Picnic service to look the product up with."
+        },
+        "gtin": {
+          "name": "GTIN (EAN)",
+          "description": "The product's GTIN (EAN) barcode."
+        }
+      }
+    },
     "get_delivery": {
       "description": "Returns the products of a delivery: the last completed one, the next current one, or the delivery with the given ID.",
       "fields": {

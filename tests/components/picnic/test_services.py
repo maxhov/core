@@ -8,6 +8,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from python_picnic_api2 import PicnicParseError
 from python_picnic_api2.models import (
     Article,
+    Article,
     Delivery,
     DeliverySummary,
     SearchResult,
@@ -700,3 +701,49 @@ async def test_get_delivery_lookup_failure(
         )
 
     assert exc_info.value.translation_key == "delivery_lookup_failed"
+
+
+async def test_get_article(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test looking up the Picnic product for a barcode."""
+    picnic_api_client.get_article_by_gtin.return_value = Article(
+        id="s1011812", name="Picnic volle melk", unit_quantity="1 liter"
+    )
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        PicnicService.GET_ARTICLE,
+        {"config_entry_id": picnic_config_entry.entry_id, "gtin": "8720326041724"},
+        blocking=True,
+        return_response=True,
+    )
+
+    picnic_api_client.get_article_by_gtin.assert_called_once_with("8720326041724")
+    assert response == {
+        "id": "s1011812",
+        "name": "Picnic volle melk",
+        "unit_quantity": "1 liter",
+    }
+
+
+async def test_get_article_not_found(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test looking up a barcode Picnic does not know."""
+    picnic_api_client.get_article_by_gtin.return_value = None
+
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN,
+            PicnicService.GET_ARTICLE,
+            {"config_entry_id": picnic_config_entry.entry_id, "gtin": "8720326041724"},
+            blocking=True,
+            return_response=True,
+        )
+
+    assert exc_info.value.translation_key == "gtin_not_found"
