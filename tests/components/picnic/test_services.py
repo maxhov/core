@@ -481,10 +481,12 @@ DELIVERY_PAYLOAD = {
                             "id": "s1018620",
                             "name": "Gouda kaas plakken",
                             "unit_quantity": "190 gram",
-                            "price": 309,
+                            "price": 432199,
                             "decorators": [{"type": "QUANTITY", "quantity": 2}],
                         }
                     ],
+                    "display_price": 618,
+                    "price": 618,
                 },
                 {
                     "id": "1471",
@@ -493,10 +495,12 @@ DELIVERY_PAYLOAD = {
                             "id": "s1001546",
                             "name": "Bananen",
                             "unit_quantity": "5 stuks",
-                            "price": 199,
+                            "price": 432199,
                             "decorators": [],
                         }
                     ],
+                    "display_price": 199,
+                    "price": 199,
                 },
             ],
         }
@@ -509,7 +513,7 @@ EXPECTED_PRODUCTS = [
         "name": "Gouda kaas plakken",
         "unit_quantity": "190 gram",
         "quantity": 2,
-        "price": 3.09,
+        "price": 6.18,
     },
     {
         "id": "s1001546",

@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import probatio
 from python_picnic_api2 import PicnicAPI, PicnicAPIError, PicnicParseError
-from python_picnic_api2.models import Delivery, OrderArticle
+from python_picnic_api2.models import Delivery, OrderArticle, OrderLine
 import requests
 
 from homeassistant.const import CommonServiceArgument
@@ -227,6 +227,16 @@ def _article_quantity(article: OrderArticle) -> int:
     return 1
 
 
+def _line_price(line: OrderLine) -> float | None:
+    """Return what was paid for an order line, in euros.
+
+    The articles inside a delivery carry a placeholder price; only the
+    order line holds the real one.
+    """
+    price = line.display_price if line.display_price is not None else line.price
+    return price / 100 if price is not None else None
+
+
 def delivery_to_response(delivery: Delivery) -> dict[str, Any]:
     """Convert a delivery to the get_delivery service response."""
     products = [
@@ -235,7 +245,7 @@ def delivery_to_response(delivery: Delivery) -> dict[str, Any]:
             "name": article.name,
             "unit_quantity": article.unit_quantity,
             "quantity": _article_quantity(article),
-            "price": article.price / 100 if article.price is not None else None,
+            "price": _line_price(line),
         }
         for order in delivery.orders
         for line in order.items
