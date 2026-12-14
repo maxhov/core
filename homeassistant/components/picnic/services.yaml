@@ -39,3 +39,12 @@ get_delivery:
       example: "SOHL9AGJ4I"
       selector:
         text:
+    status:
+      required: false
+      default: completed
+      selector:
+        select:
+          translation_key: delivery_status
+          options:
+            - completed
+            - current

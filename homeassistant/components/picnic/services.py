@@ -38,6 +38,14 @@ class PicnicServiceArgument(StrEnum):
     PRODUCT_NAME = "product_name"
     AMOUNT = "amount"
     DELIVERY_ID = "delivery_id"
+    STATUS = "status"
+
+
+class DeliveryStatus(StrEnum):
+    """Which delivery get_delivery returns when no ID is given."""
+
+    COMPLETED = "completed"
+    CURRENT = "current"
 
 
 class PicnicServiceException(Exception):
@@ -108,7 +116,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=probatio.Schema(
             {
                 probatio.Required(CommonServiceArgument.CONFIG_ENTRY_ID): cv.string,
-                probatio.Optional(PicnicServiceArgument.DELIVERY_ID): cv.string,
+                probatio.Exclusive(
+                    PicnicServiceArgument.DELIVERY_ID, "delivery"
+                ): cv.string,
+                probatio.Exclusive(
+                    PicnicServiceArgument.STATUS, "delivery"
+                ): probatio.In([status.value for status in DeliveryStatus]),
             }
         ),
         supports_response=SupportsResponse.ONLY,
@@ -185,11 +198,15 @@ async def handle_get_delivery(
     hass: HomeAssistant, api_client: PicnicAPI, call: ServiceCall
 ) -> ServiceResponse:
     """Handle the call for the get_delivery service."""
+    status = DeliveryStatus(
+        call.data.get(PicnicServiceArgument.STATUS, DeliveryStatus.COMPLETED)
+    )
     try:
         delivery = await hass.async_add_executor_job(
             fetch_delivery,
             api_client,
             call.data.get(PicnicServiceArgument.DELIVERY_ID),
+            status,
         )
     except (requests.RequestException, PicnicAPIError, PicnicParseError) as err:
         raise HomeAssistantError(
@@ -200,22 +217,33 @@ async def handle_get_delivery(
     if delivery is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
-            translation_key="no_completed_delivery",
+            translation_key=(
+                "no_current_delivery"
+                if status is DeliveryStatus.CURRENT
+                else "no_completed_delivery"
+            ),
         )
     return delivery_to_response(delivery)
 
 
-def fetch_delivery(api_client: PicnicAPI, delivery_id: str | None) -> Delivery | None:
-    """Fetch a delivery, by default the last completed one."""
+def fetch_delivery(
+    api_client: PicnicAPI,
+    delivery_id: str | None,
+    status: DeliveryStatus = DeliveryStatus.COMPLETED,
+) -> Delivery | None:
+    """Fetch a delivery: by ID, the last completed one, or the next current one."""
     if delivery_id is None:
-        completed = [
+        summaries = [
             summary
             for summary in api_client.get_deliveries()
-            if summary.status == "COMPLETED"
+            if summary.status == status.upper()
         ]
-        if not completed:
+        if not summaries:
             return None
-        delivery_id = cast(str, completed[0].delivery_id)
+        # Deliveries come newest first, so the next current delivery is the
+        # last CURRENT one and the last completed delivery the first COMPLETED.
+        summary = summaries[-1] if status is DeliveryStatus.CURRENT else summaries[0]
+        delivery_id = cast(str, summary.delivery_id)
     return api_client.get_delivery(delivery_id)
 
 

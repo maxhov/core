@@ -582,6 +582,72 @@ async def test_get_delivery_by_id(
     assert response["products"] == EXPECTED_PRODUCTS
 
 
+async def test_get_delivery_next_current(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test getting the products of the next delivery that is not delivered yet."""
+    picnic_api_client.get_deliveries.return_value = [
+        DeliverySummary(delivery_id="LATER1", status="CURRENT"),
+        DeliverySummary(delivery_id="NEXT1", status="CURRENT"),
+        DeliverySummary(delivery_id="SOHL9AGJ4I", status="COMPLETED"),
+    ]
+    picnic_api_client.get_delivery.return_value = Delivery.from_api(DELIVERY_PAYLOAD)
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        PicnicService.GET_DELIVERY,
+        {"config_entry_id": picnic_config_entry.entry_id, "status": "current"},
+        blocking=True,
+        return_response=True,
+    )
+
+    picnic_api_client.get_delivery.assert_called_once_with("NEXT1")
+    assert response["products"] == EXPECTED_PRODUCTS
+
+
+async def test_get_delivery_no_current_delivery(
+    hass: HomeAssistant,
+    picnic_api_client: MagicMock,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test getting the current delivery when none is planned."""
+    picnic_api_client.get_deliveries.return_value = [
+        DeliverySummary(delivery_id="SOHL9AGJ4I", status="COMPLETED"),
+    ]
+
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN,
+            PicnicService.GET_DELIVERY,
+            {"config_entry_id": picnic_config_entry.entry_id, "status": "current"},
+            blocking=True,
+            return_response=True,
+        )
+
+    assert exc_info.value.translation_key == "no_current_delivery"
+
+
+async def test_get_delivery_id_and_status_exclusive(
+    hass: HomeAssistant,
+    picnic_config_entry: MockConfigEntry,
+) -> None:
+    """Test that a delivery ID and a status cannot be combined."""
+    with pytest.raises(probatio.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            PicnicService.GET_DELIVERY,
+            {
+                "config_entry_id": picnic_config_entry.entry_id,
+                "delivery_id": "SOHL9AGJ4I",
+                "status": "current",
+            },
+            blocking=True,
+            return_response=True,
+        )
+
+
 async def test_get_delivery_no_completed_delivery(
     hass: HomeAssistant,
     picnic_api_client: MagicMock,

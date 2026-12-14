@@ -107,9 +107,18 @@
     },
     "no_completed_delivery": {
       "message": "There is no completed Picnic delivery yet."
+    },
+    "no_current_delivery": {
+      "message": "There is no current Picnic delivery."
     }
   },
   "selector": {
+    "delivery_status": {
+      "options": {
+        "completed": "Last completed",
+        "current": "Next current"
+      }
+    },
     "two_fa_channel": {
       "options": {
         "email": "Email",
@@ -145,7 +154,7 @@
       "name": "Add a product to the cart"
     },
     "get_delivery": {
-      "description": "Returns the products of a delivery: the last completed one, or the delivery with the given ID.",
+      "description": "Returns the products of a delivery: the last completed one, the next current one, or the delivery with the given ID.",
       "fields": {
         "config_entry_id": {
           "description": "The Picnic service to read the delivery from.",
@@ -154,6 +163,10 @@
         "delivery_id": {
           "description": "The ID of a specific delivery. Leave empty for the last completed delivery.",
           "name": "Delivery ID"
+        },
+        "status": {
+          "description": "Without a delivery ID: the last completed delivery, or the next current (not yet delivered) one.",
+          "name": "Status"
         }
       },
       "name": "Get delivery"
