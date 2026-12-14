@@ -8,7 +8,6 @@ from pytest_homeassistant.common import MockConfigEntry
 from python_picnic_api2 import PicnicParseError
 from python_picnic_api2.models import (
     Article,
-    Article,
     Delivery,
     DeliverySummary,
     SearchResult,
